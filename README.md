@@ -60,6 +60,18 @@ a link and a ```` ```browser ```` card. The card shows the page and who is in co
 - The window closes after 15 minutes without a real action (configurable), after 2 hours at most, when the agent or you close it,
   or when Hermes stops. The card then says **Session ended**.
 
+### The pinned card
+
+The Agentry app does not need the assistant to write the card: it discovers an open window itself and pins the card at
+the top of the chat. It polls the plugin's dashboard route (under the dashboard's own authentication):
+
+`GET /api/plugins/agentry-browser/current` → `{"open": false}` or
+`{"open": true, "card": {"v":1,"title":"…","state":"https://HOST/…/state.json","frame":"…/frame.jpg","open":"https://HOST:8445/…"}}`.
+
+`card` is exactly the JSON body of the ```browser block. `open` is true only while the window is live: the route reads
+the window and card files under the plugin data dir (written on open, removed on close) and reports a stale or dead
+window as closed. There is no new unauthenticated surface.
+
 ## Configuration
 
 In the profile's `config.yaml` (every key optional; a wrong value falls back to the default):

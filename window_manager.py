@@ -326,6 +326,14 @@ class WindowManager:
     def _forget(self) -> None:
         self._sup = None
         self._feeder = None
+        # The dashboard route (`GET /current`) reads the card block as the sign of a live window: remove it here so
+        # a closed or failed window is never reported as open. `_publish_closed` has already run by now.
+        try:
+            cur = self.current()
+            if cur and cur.get("out"):
+                (Path(cur["out"]) / "block.json").unlink()
+        except OSError:
+            pass
         try:
             self.paths["current"].unlink()
         except OSError:
