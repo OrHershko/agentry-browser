@@ -1,0 +1,13 @@
+{
+  "name": "agentry-browser-runtime",
+  "private": true,
+  "description": "Runtime dependencies of the agentry-browser Hermes plugin. Installed by `doctor.py setup` into the plugin's data dir, never globally.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "camoufox-js": "0.13.0",
+    "playwright-core": "1.62.1"
+  }
+}

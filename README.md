@@ -1,0 +1,163 @@
+# agentry-browser
+
+A Hermes plugin that gives the Agentry iOS app a **live browser card in the chat**. The agent browses in a
+throwaway browser window on your Hermes machine; you watch it in the card, tap **Take over** to use the page yourself, and
+**Hand back** when you are done. Optionally, every web lookup the agent makes in a chat can be shown in that window first.
+
+- Tool `agentry_browser` with actions `open`, `navigate`, `text`, `close`, `status`, `doctor`.
+- Opt-in rule `mirror_lookups`: the first `web_search` / `web_extract` / `browser_navigate` of a chat session opens the window and
+  the agent posts its link and card; later lookups are shown in the window before they run.
+- The browser is [Camoufox](https://camoufox.com) (a hardened Firefox) driven by Playwright, headless by default.
+
+> **License:** MIT, see [LICENSE](LICENSE).
+
+## Requirements
+
+| What | Why |
+| --- | --- |
+| Hermes Agent with plugin support | the plugin registers one tool and three hooks |
+| The Agentry iOS app, a version that accepts card files on port 8446 | shows the card and the window |
+| **Tailscale**, logged in on the Hermes machine and on the iPhone, with **MagicDNS** and **HTTPS certificates** enabled | the phone reaches the window and the card only over your tailnet; `tailscale serve` provides HTTPS |
+| The Agentry app connected to Hermes **through this machine's MagicDNS name** (`<machine>.<tailnet>.ts.net`) | the app only loads card files from the host it is connected to |
+| Node.js **22.13 or newer** with npm, on the `PATH` of the Hermes process | runs the browser stack |
+| About 1.4 GB of disk | Camoufox (about 1.3 GB unpacked) and the runtime, under your Hermes home |
+| Linux, macOS or Windows | everything is started without a shell; process trees are stopped per platform |
+
+On Linux, `tailscale serve` needs root or an operator: run once `sudo tailscale set --operator=$USER`.
+
+## Install
+
+```bash
+hermes plugins install OrHershko/agentry-browser
+hermes plugins enable agentry-browser
+python3 ~/.hermes/plugins/agentry-browser/doctor.py setup
+```
+
+Then restart Hermes (gateway or CLI). Adjust the path if your Hermes home or plugin folder is elsewhere; for another profile add
+`--home <that profile's HERMES_HOME>`. In a chat, `agentry_browser` with `action: doctor` prints the same checks with the full path.
+
+`setup` is the only step that downloads anything, and nothing is installed globally:
+
+- `npm ci --omit=dev --ignore-scripts` with this repository's pinned `browser/package-lock.json` (camoufox-js 0.13.0,
+  playwright-core 1.62.1) into `<HERMES_HOME>/plugin-data/agentry-browser/runtime`; no package runs an install script;
+- the Camoufox browser into `<HERMES_HOME>/plugin-data/agentry-browser/camoufox`.
+
+Nothing is downloaded or started when Hermes loads the plugin. `doctor.py` without arguments only checks: Node.js version, npm,
+the pinned dependencies, the Camoufox binary, Tailscale (running, MagicDNS name, HTTPS certificates, operator on Linux) and that the
+ports are free. Each failure prints the exact fix.
+
+## Use
+
+Ask the agent to open the browser ("show me the results in the browser"). It calls `agentry_browser` with `action: open` and posts
+a link and a ```` ```browser ```` card. The card shows the page and who is in control:
+
+- **Agent is using the browser**: you watch. Tap **Take over** to use the page yourself (the agent is paused completely).
+- **You're in control**: tap and type on the page. **Hand back** returns it to the agent. If you typed into a password field, you
+  are offered **Sign out and hand back**, which clears that site's cookies first.
+- The window closes after 15 minutes without a real action (configurable), after 2 hours at most, when the agent or you close it,
+  or when Hermes stops. The card then says **Session ended**.
+
+## Configuration
+
+In the profile's `config.yaml` (every key optional; a wrong value falls back to the default):
+
+```yaml
+agentry_browser:
+  mirror_lookups: false          # true: every web lookup in a chat session is shown in the window first
+  idle_minutes: 15               # 1..240: close after this long without a real action
+  ttl_minutes: 120               # 5..720: close after this long in any case
+  sensitive_hosts: []            # extra host names a window never loads (subdomains included), e.g. [intranet.example.com]
+  start_url: https://duckduckgo.com/
+  search_url: https://duckduckgo.com/?q=
+  headless: true                 # false: also show the window on this machine's screen
+  chat_platforms: [tui, cli, desktop, webui]   # where mirror_lookups applies; other platforms (Telegram, Discord, ...) are exempt
+  tailscale: true                # false: local links only (testing on the Hermes machine itself)
+  tailscale_bin: tailscale       # e.g. /Applications/Tailscale.app/Contents/MacOS/Tailscale on macOS
+  node_bin: node
+  ports:
+    browser: 9340                # loopback: the browser (agent routes)
+    controller: 9341             # loopback: the phone page
+    cards: 9342                  # loopback: the card files
+    publish_controller: 8445     # tailnet HTTPS port of the phone page (the app expects 8445)
+    publish_cards: 8446          # tailnet HTTPS port of the card files (the app accepts 443 or 8446)
+```
+
+### The mirror rule (`mirror_lookups: true`)
+
+Only `web_search`, `web_extract` and `browser_navigate` are mirrored. Nothing else is shown in the window first: not the agent's
+own browser clicks (a `browser_click` tool), not MCP browser tools, and not anything it fetches in a terminal.
+
+- The first lookup in a chat session is refused **once** with a message that holds the link and the card and tells the agent to
+  write them and repeat the call immediately, without waiting for you. A reply that lacks the link gets it appended.
+- Later lookups are navigated in the window **before** they run. If the window cannot show a lookup, the lookup does not run.
+- Pages the window cannot load (sensitive sites, non-https addresses) are shown as a search for their address instead.
+- While you are in control, lookups wait until you hand back.
+- Cron jobs and messaging platforms are never affected. Subagents are mirrored but never post the link.
+
+## Privacy and security
+
+**What the card shows.** `frame.jpg` is a screenshot of the page the agent has open, refreshed every 2 seconds while the agent is in
+control. It is deleted within 2 seconds of you taking over (the agent cannot watch you type) and when the window closes. `state.json` holds the
+phase, the site's host name and a short status text, never a URL, a page title, a token or a field value.
+
+**Who on your tailnet can reach what.** Every device on your tailnet can open TCP connections to the two published ports, so the
+plugin does not rely on "tailnet only":
+
+| Port | What | Access control |
+| --- | --- | --- |
+| 8445 | the phone page (screen, taps, typing) | the one-time pair link: it works **once**, only within 60 minutes of the window opening, and sets an HttpOnly, Secure, SameSite=Strict cookie. Requests also need the right Host header; actions need a matching Origin and a JSON body. There is no re-pairing. |
+| 8446 | the card files | anyone who knows the card folder name (128 random bits). The name is only ever written into your chat. Only `state.json` and `frame.jpg` are served, read-only, no listing. |
+
+**The frames are readable by anyone on the tailnet who has the card address.** The folder name is unguessable (128 random bits),
+but there is no login or second factor on the card files: whoever knows the address can read `frame.jpg` and `state.json`, and that
+address is in the chat transcript. Treat the chat transcript as sensitive: it contains the pair link (spent once you opened it) and
+the card address (valid until the card folder is deleted, at least a day after the window ended). If other people share your
+tailnet, restrict ports 8445 and 8446 to your own devices with a Tailscale ACL.
+
+**What the window refuses.** It never loads a *sensitive* host, for any request (page, frame, image, script, redirect hop): identity
+providers and account pages, mail, password managers, payments, banks (any host with "bank" in a label), government and military
+sites, app stores, cloud and developer consoles, code hosting, social networks and large shopping accounts. The list is in
+[`browser/sensitive.mjs`](browser/sensitive.mjs); add your own with `sensitive_hosts`. It is a deny-list and cannot be complete. A
+refused page shows "That site is not available in this window". It also never loads private addresses: loopback, LAN, CGNAT/tailnet
+ranges, `*.ts.net`, `.local`, IP literals, and names that resolve to them (checked by the browser itself for every request and redirect).
+
+**What it keeps.** Nothing between windows: each window is a fresh browser profile that is deleted when it closes. No cookies,
+passwords or page content are written to disk by the plugin. Sign-ins you make in the window last only for that window. Secure
+sign-ins with a saved, encrypted profile are **not** part of this release.
+
+**What the agent can do.** Through the tool: open pages and read their text. The browser server also accepts click and type
+requests with the agent's token (stored in the window folder), so an agent with a shell on this machine can drive the page. It
+cannot see the phone's routes or press your Take over / Hand back buttons: those use a separate token the agent never gets. Page
+text is passed to the agent as untrusted content.
+
+**Local files.** Everything lives in `<HERMES_HOME>/plugin-data/agentry-browser/`: the runtime, the browser, per-window logs and the
+agent token of the open window (mode 0600 on Linux and macOS), and the card folders. Window and card folders older than a day are
+deleted when the next window opens.
+
+## Uninstall
+
+```bash
+python3 ~/.hermes/plugins/agentry-browser/doctor.py remove-data --yes     # deletes <HERMES_HOME>/plugin-data/agentry-browser
+hermes plugins disable agentry-browser
+```
+
+Then remove the plugin folder (or use your Hermes version's plugin remove command) and restart Hermes. The `tailscale serve`
+mappings stop with the processes that created them; if one is left after a crash: `tailscale serve --https=8445 off` and
+`tailscale serve --https=8446 off`.
+
+## Tests
+
+```bash
+python3 -m pytest tests                                  # hooks (stubbed window), tool, settings, card server, card feeder
+node --test browser/tests/*.test.mjs                     # sensitive-host list
+node browser/tests/controller_check.mjs                  # phone page access rules (stub browser)
+AGENTRY_NODE_DIR=<HERMES_HOME>/plugin-data/agentry-browser/runtime \
+CAMOUFOX_INSTALL_DIR=<HERMES_HOME>/plugin-data/agentry-browser/camoufox \
+node browser/tests/guest_check.mjs                       # a real browser: guards, roles, idle (uses the public internet)
+```
+
+## Limits
+
+- One window per machine at a time (it owns fixed loopback ports); several profiles on one machine need different `ports`.
+- Hermes and Tailscale must run on the same host (or network namespace): the published ports forward to `127.0.0.1`.
+- The sensitive-host list is a deny-list. The guest-login sign-out only sees normal password fields.

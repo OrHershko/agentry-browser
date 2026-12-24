@@ -1,0 +1,12 @@
+name: agentry-browser
+version: 0.1.0
+description: "A live browser window in the chat for the Agentry iOS app: the agent browses, you watch the card, take over and hand back. Optional rule: every web lookup is shown in the window first. Requires Node.js 22+ and Tailscale."
+author: Agentry
+kind: standalone
+requires_hermes: ">=0.21.0"
+provides_tools:
+  - agentry_browser
+provides_hooks:
+  - pre_llm_call
+  - pre_tool_call
+  - transform_llm_output
