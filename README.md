@@ -28,10 +28,13 @@ On Linux, `tailscale serve` needs root or an operator: run once `sudo tailscale 
 ## Install
 
 ```bash
-hermes plugins install OrHershko/agentry-browser
+hermes plugins install OrHershko/agentry-browser --force
 hermes plugins enable agentry-browser
 python3 ~/.hermes/plugins/agentry-browser/doctor.py setup
 ```
+
+> Why `--force`: Hermes scans community plugins and blocks any that start processes until you accept it. This one starts a browser, a phone controller and `tailscale serve`. The scan reports no high or critical findings; read them in the install output.
+
 
 Then restart Hermes (gateway or CLI). Adjust the path if your Hermes home or plugin folder is elsewhere; for another profile add
 `--home <that profile's HERMES_HOME>`. In a chat, `agentry_browser` with `action: doctor` prints the same checks with the full path.
