@@ -1,27 +1,72 @@
+<div align="center">
+
+<br />
+
+<img src="assets/icon.png" width="76" height="76" alt="Agentry app icon" />
+
 # agentry-browser
 
-A Hermes plugin that gives the Agentry iOS app a **live browser card in the chat**. The agent browses in a
-throwaway browser window on your Hermes machine; you watch it in the card, tap **Take over** to use the page yourself, and
-**Hand back** when you are done. Optionally, every web lookup the agent makes in a chat can be shown in that window first.
+**A live browser card for your Hermes agent, in the [Agentry](https://apps.apple.com/app/id6826202576) iPhone app.**
+
+**[Install](#install)** &nbsp;·&nbsp; **[How it works](#how-it-works)** &nbsp;·&nbsp; **[Security](#privacy-and-security)** &nbsp;·&nbsp; **[Configuration](#configuration)**
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-c92035)](LICENSE)
+![Hermes Agent plugin](https://img.shields.io/badge/Hermes_Agent-plugin-30363d)
+![Tested on Windows](https://img.shields.io/badge/tested_on-Windows-30363d)
+![Requires Tailscale](https://img.shields.io/badge/requires-Tailscale-30363d)
+[![Agentry: free on the App Store](https://img.shields.io/badge/Agentry-free_on_the_App_Store-30363d?logo=apple&logoColor=white)](https://apps.apple.com/app/id6826202576)
+
+<br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.svg" />
+  <img src="assets/hero-dark.svg" width="900" alt="Watch the page your agent has open as a card in the Agentry chat, take over to use it yourself while the agent is paused, then hand it back" />
+</picture>
+
+</div>
+
+<br />
+
+> The agent browses in a throwaway browser window on your Hermes machine. You watch it in a card in
+> the chat, tap **Take over** to use the page yourself, and **Hand back** when you are done.
+
+<br />
+
+## How it works
+
+1. You ask the agent to show you something in the browser. It calls `agentry_browser` and a card appears in the chat.
+2. The card shows the page while the agent works.
+3. You tap **Take over**. The agent is paused completely and you use the page on your phone.
+4. You tap **Hand back** and the agent continues in the same window.
+
+<div align="center">
+<img src="assets/demo.gif" width="300" alt="From the Agentry launch video: the browser card on a demo bed and breakfast site, then Take over and the page opening on the phone" />
+<br />
+<sub>From the Agentry launch video, on a public test site.</sub>
+</div>
+
+## What you get
 
 - Tool `agentry_browser` with actions `open`, `navigate`, `text`, `close`, `status`, `doctor`.
 - Opt-in rule `mirror_lookups`: the first `web_search` / `web_extract` / `browser_navigate` of a chat session opens the window and
   the agent posts its link and card; later lookups are shown in the window before they run.
 - The browser is [Camoufox](https://camoufox.com) (a hardened Firefox) driven by Playwright, headless by default.
 
-> **License:** MIT, see [LICENSE](LICENSE).
-
 ## Requirements
 
 | What | Why |
 | --- | --- |
 | Hermes Agent with plugin support | the plugin registers one tool and three hooks |
-| The Agentry iOS app, a version that accepts card files on port 8446 | shows the card and the window |
+| The [Agentry iOS app](https://apps.apple.com/app/id6826202576) (free), a version that accepts card files on port 8446 | shows the card and the window |
 | **Tailscale**, logged in on the Hermes machine and on the iPhone, with **MagicDNS** and **HTTPS certificates** enabled | the phone reaches the window and the card only over your tailnet; `tailscale serve` provides HTTPS |
 | The Agentry app connected to Hermes **through this machine's MagicDNS name** (`<machine>.<tailnet>.ts.net`) | the app only loads card files from the host it is connected to |
 | Node.js **22.13 or newer** with npm, on the `PATH` of the Hermes process | runs the browser stack |
 | About 1.4 GB of disk | Camoufox (about 1.3 GB unpacked) and the runtime, under your Hermes home |
-| Linux, macOS or Windows | everything is started without a shell; process trees are stopped per platform |
+| Windows | the tested platform, see below |
+
+**Platforms.** Windows is tested. Linux has been tested locally only. macOS is untested. The code handles all three:
+everything is started without a shell and process trees are stopped per platform.
 
 On Linux, `tailscale serve` needs root or an operator: run once `sudo tailscale set --operator=$USER`.
 
@@ -87,6 +132,16 @@ the top of the chat. It polls the plugin's dashboard route (under the dashboard'
 `card` is exactly the JSON body of the ```browser block. `open` is true only while the window is live: the route reads
 the window and card files under the plugin data dir (written on open, removed on close) and reports a stale or dead
 window as closed. There is no new unauthenticated surface.
+
+## Architecture
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/arch-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/arch-light.svg" />
+  <img src="assets/arch-dark.svg" width="900" alt="Architecture: the Hermes agent drives a browser on your machine. The Agentry app reaches the phone page on port 8445 and the card files on port 8446 through tailscale serve" />
+</picture>
+</div>
 
 ## Configuration
 
@@ -165,6 +220,20 @@ text is passed to the agent as untrusted content.
 agent token of the open window (mode 0600 on Linux and macOS), and the card folders. Window and card folders older than a day are
 deleted when the next window opens.
 
+## The app
+
+[Agentry](https://apps.apple.com/app/id6826202576) is a free iPhone client for your own Hermes agent. The browser card is one part of it.
+
+<div align="center">
+<img src="assets/app-approval.jpg" width="250" alt="Agentry chat: the agent's steps and an approval request with Decline and Allow once" />
+&nbsp;
+<img src="assets/app-browser.jpg" width="250" alt="Agentry chat with the browser card and its Open and Take over buttons" />
+&nbsp;
+<img src="assets/app-live.jpg" width="250" alt="Agentry Live Activity in the Dynamic Island while the agent reads files" />
+<br />
+<sub>App Store screenshots, with demo data.</sub>
+</div>
+
 ## Uninstall
 
 ```bash
@@ -178,6 +247,11 @@ mappings stop with the processes that created them; if one is left after a crash
 
 ## Tests
 
+<details>
+<summary><b>Run the tests</b></summary>
+
+<br />
+
 ```bash
 python3 -m pytest tests                                  # hooks (stubbed window), tool, settings, card server, card feeder
 node --test browser/tests/*.test.mjs                     # sensitive-host list
@@ -187,8 +261,14 @@ CAMOUFOX_INSTALL_DIR=<HERMES_HOME>/plugin-data/agentry-browser/camoufox \
 node browser/tests/guest_check.mjs                       # a real browser: guards, roles, idle (uses the public internet)
 ```
 
+</details>
+
 ## Limits
 
 - One window per machine at a time (it owns fixed loopback ports); several profiles on one machine need different `ports`.
 - Hermes and Tailscale must run on the same host (or network namespace): the published ports forward to `127.0.0.1`.
 - The sensitive-host list is a deny-list. The guest-login sign-out only sees normal password fields.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
