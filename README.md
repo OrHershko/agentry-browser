@@ -33,7 +33,20 @@ hermes plugins enable agentry-browser
 python3 ~/.hermes/plugins/agentry-browser/doctor.py setup
 ```
 
-> Why `--force`: Hermes scans community plugins and blocks any that start processes until you accept it. This one starts a browser, a phone controller and `tailscale serve`. The scan reports no high or critical findings; read them in the install output.
+On Windows (PowerShell) the Hermes home is `%LOCALAPPDATA%\hermes` and there is usually no `python3`, so the last line is:
+
+```powershell
+$py = (Get-Item "$env:LOCALAPPDATA\hermes\tools\python-*\python.exe" | Select-Object -Last 1).FullName
+& $py "$env:LOCALAPPDATA\hermes\plugins\agentry-browser\doctor.py" setup
+```
+
+`setup` needs `node` and `npm` on the `PATH` of the shell you run it in. Hermes keeps its own copy under `<Hermes home>/tools`,
+which is not on your `PATH`; either install Node.js or add those folders first. Ubuntu 24.04's `nodejs` package is too old (18).
+
+The Camoufox download asks the GitHub API, which allows 60 anonymous requests per hour per IP address. If it fails with
+"Failed to fetch releases", wait an hour and run `setup` again.
+
+> Why `--force`: Hermes scans community plugins and blocks any that start processes until you accept it. This one starts a browser, a phone controller and `tailscale serve`. The scan's one "high" finding is the text of the `sudo tailscale set --operator` hint in `doctor.py`; the plugin never runs `sudo`. To read the findings, run the command once without `--force`.
 
 
 Then restart Hermes (gateway or CLI). Adjust the path if your Hermes home or plugin folder is elsewhere; for another profile add
@@ -152,7 +165,7 @@ deleted when the next window opens.
 ## Uninstall
 
 ```bash
-python3 ~/.hermes/plugins/agentry-browser/doctor.py remove-data --yes     # deletes <HERMES_HOME>/plugin-data/agentry-browser
+python3 ~/.hermes/plugins/agentry-browser/doctor.py remove-data --yes     # (Windows: as above) deletes <HERMES_HOME>/plugin-data/agentry-browser
 hermes plugins disable agentry-browser
 ```
 

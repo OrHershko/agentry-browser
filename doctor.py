@@ -39,7 +39,7 @@ def _check(name: str, ok: bool, detail: str = "", fix: str = "") -> Dict[str, ob
 
 
 def _run(cmd: List[str], env: Optional[dict] = None, cwd: Optional[Path] = None, timeout: int = 30) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False, env=env, cwd=str(cwd) if cwd else None)
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False, env=env, cwd=str(cwd) if cwd else None)
 
 
 def _node_version(node: str) -> Optional[tuple]:
@@ -63,7 +63,8 @@ def _installed_version(runtime: Path, pkg: str) -> str:
 
 def _setup_cmd(home: Path) -> str:
     extra = f' --home "{home}"' if home != settings_mod.hermes_home() else ""
-    return f'python3 "{PLUGIN_DIR / "doctor.py"}" setup{extra}'
+    call = "& " if os.name == "nt" else ""          # PowerShell needs `&` before a quoted program path
+    return f'{call}"{sys.executable}" "{PLUGIN_DIR / "doctor.py"}" setup{extra}'
 
 
 def run_checks(settings=None, home: Optional[Path] = None) -> List[Dict[str, object]]:

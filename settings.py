@@ -35,7 +35,11 @@ def hermes_home() -> Path:
         return Path(get_hermes_home())
     except Exception:
         env = os.environ.get("HERMES_HOME")
-        return Path(env) if env else Path.home() / ".hermes"
+        if env:
+            return Path(env)
+        if PLUGIN_DIR.parent.name == "plugins":         # <home>/plugins/<this plugin>: doctor.py run from a plain shell
+            return PLUGIN_DIR.parent.parent             # (on Windows the home is %LOCALAPPDATA%\\hermes, not ~/.hermes)
+        return Path.home() / ".hermes"
 
 
 def data_dir(home: Optional[Path] = None) -> Path:
