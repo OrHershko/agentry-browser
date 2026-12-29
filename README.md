@@ -43,6 +43,9 @@ $py = (Get-Item "$env:LOCALAPPDATA\hermes\tools\python-*\python.exe" | Select-Ob
 `setup` needs `node` and `npm` on the `PATH` of the shell you run it in. Hermes keeps its own copy under `<Hermes home>/tools`,
 which is not on your `PATH`; either install Node.js or add those folders first. Ubuntu 24.04's `nodejs` package is too old (18).
 
+On a minimal or server Linux the browser also needs the Firefox system libraries, otherwise the window "did not come up"
+(`doctor` does not check this). Ubuntu 24.04: `sudo apt-get install libgtk-3-0t64 libdbus-glib-1-2 libx11-xcb1 libasound2t64`.
+
 The Camoufox download asks the GitHub API, which allows 60 anonymous requests per hour per IP address. If it fails with
 "Failed to fetch releases", wait an hour and run `setup` again.
 
