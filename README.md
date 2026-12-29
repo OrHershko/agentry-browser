@@ -51,7 +51,7 @@
 - Tool `agentry_browser` with actions `open`, `navigate`, `text`, `close`, `status`, `doctor`.
 - Opt-in rule `mirror_lookups`: the first `web_search` / `web_extract` / `browser_navigate` of a chat session opens the window and
   the agent posts its link and card; later lookups are shown in the window before they run.
-- The browser is [Camoufox](https://camoufox.com) (a hardened Firefox) driven by Playwright, headless by default.
+- The browser is [Camoucat](https://camoubrowser.com) (formerly Camoufox, a hardened Firefox) driven by Playwright, headless by default.
 
 ## Requirements
 
@@ -62,7 +62,7 @@
 | **Tailscale**, logged in on the Hermes machine and on the iPhone, with **MagicDNS** and **HTTPS certificates** enabled | the phone reaches the window and the card only over your tailnet; `tailscale serve` provides HTTPS |
 | The Agentry app connected to Hermes **through this machine's MagicDNS name** (`<machine>.<tailnet>.ts.net`) | the app only loads card files from the host it is connected to |
 | Node.js **22.13 or newer** with npm, on the `PATH` of the Hermes process | runs the browser stack |
-| About 1.4 GB of disk | Camoufox (about 1.3 GB unpacked) and the runtime, under your Hermes home |
+| About 2.7 GB of disk (4 GB free during setup) | Camoucat (1.3 GB download, about 2.6 GB unpacked) and the runtime, under your Hermes home |
 | Windows | the tested platform, see below |
 
 **Platforms.** Windows is tested. Linux has been tested locally only. macOS is untested. The code handles all three:
@@ -91,8 +91,7 @@ which is not on your `PATH`; either install Node.js or add those folders first. 
 On a minimal or server Linux the browser also needs the Firefox system libraries, otherwise the window "did not come up"
 (`doctor` does not check this). Ubuntu 24.04: `sudo apt-get install libgtk-3-0t64 libdbus-glib-1-2 libx11-xcb1 libasound2t64`.
 
-The Camoufox download asks the GitHub API, which allows 60 anonymous requests per hour per IP address. If it fails with
-"Failed to fetch releases", wait an hour and run `setup` again.
+The Camoucat download is one 1.3 GB file from its GitHub release. If it fails, run `setup` again (it starts over).
 
 > Why `--force`: Hermes scans community plugins and blocks any that start processes until you accept it. This one starts a browser, a phone controller and `tailscale serve`. The scan's one "high" finding is the text of the `sudo tailscale set --operator` hint in `doctor.py`; the plugin never runs `sudo`. To read the findings, run the command once without `--force`.
 
@@ -102,12 +101,13 @@ Then restart Hermes (gateway or CLI). Adjust the path if your Hermes home or plu
 
 `setup` is the only step that downloads anything, and nothing is installed globally:
 
-- `npm ci --omit=dev --ignore-scripts` with this repository's pinned `browser/package-lock.json` (camoufox-js 0.13.0,
+- `npm ci --omit=dev --ignore-scripts` with this repository's pinned `browser/package-lock.json` (camoucore 0.10.0,
   playwright-core 1.62.1) into `<HERMES_HOME>/plugin-data/agentry-browser/runtime`; no package runs an install script;
-- the Camoufox browser into `<HERMES_HOME>/plugin-data/agentry-browser/camoufox`.
+- the Camoucat browser 159.0-beta.48 into `<HERMES_HOME>/plugin-data/agentry-browser/camoucat`, checked against a SHA-256 pinned in
+  `browser_build.py`. Upgrading: update the plugin and run `setup` again; it also deletes the old Camoufox download.
 
 Nothing is downloaded or started when Hermes loads the plugin. `doctor.py` without arguments only checks: Node.js version, npm,
-the pinned dependencies, the Camoufox binary, Tailscale (running, MagicDNS name, HTTPS certificates, operator on Linux) and that the
+the pinned dependencies, the Camoucat binary, Tailscale (running, MagicDNS name, HTTPS certificates, operator on Linux) and that the
 ports are free. Each failure prints the exact fix.
 
 ## Use
@@ -257,7 +257,7 @@ python3 -m pytest tests                                  # hooks (stubbed window
 node --test browser/tests/*.test.mjs                     # sensitive-host list
 node browser/tests/controller_check.mjs                  # phone page access rules (stub browser)
 AGENTRY_NODE_DIR=<HERMES_HOME>/plugin-data/agentry-browser/runtime \
-CAMOUFOX_INSTALL_DIR=<HERMES_HOME>/plugin-data/agentry-browser/camoufox \
+AGENTRY_BROWSER_EXE=<HERMES_HOME>/plugin-data/agentry-browser/camoucat/159.0-beta.48/camoucat.exe \
 node browser/tests/guest_check.mjs                       # a real browser: guards, roles, idle (uses the public internet)
 ```
 
