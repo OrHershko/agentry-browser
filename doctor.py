@@ -90,17 +90,16 @@ def run_checks(settings=None, home: Optional[Path] = None) -> List[Dict[str, obj
     out.append(_check("npm dependencies", deps_ok, ", ".join(f"{k} {have[k] or 'missing'}" for k in pinned) + f" in {runtime}",
                       f"Run: {setup}"))
 
-    cam_ok, cam_detail = False, "runtime missing"
-    if node and deps_ok:
-        try:
-            r = _run([node, str(runtime / "node_modules" / "camoufox-js" / "dist" / "__main__.js"), "version"],
-                     env={**os.environ, "CAMOUFOX_INSTALL_DIR": str(p["camoufox"])}, timeout=60)
-            m = re.search(r"Camoufox:\s*(\S.*)", r.stdout)
-            cam_detail = (m.group(1).split()[0] if m else (r.stdout + r.stderr).strip()[:120]) + f" in {p['camoufox']}"
-            cam_ok = bool(m) and m.group(1).startswith("v")
-        except (OSError, subprocess.SubprocessError) as e:
-            cam_detail = type(e).__name__
-    out.append(_check("Camoufox browser", cam_ok, cam_detail, f"Run: {setup}"))
+    # read the install records directly: camoufox-js `version` asks the GitHub API and fails offline or when rate limited
+    cam_ok, cam_detail = False, "not downloaded"
+    try:
+        root = p["camoufox"]
+        active = root / json.loads((root / "config.json").read_text(encoding="utf-8"))["active_version"]
+        v = json.loads((active / "version.json").read_text(encoding="utf-8"))
+        cam_ok, cam_detail = True, f"v{v['version']}-{v['build']}"
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    out.append(_check("Camoufox browser", cam_ok, f"{cam_detail} in {p['camoufox']}", f"Run: {setup}"))
 
     if s.tailscale:
         ts = shutil.which(s.tailscale_bin)
