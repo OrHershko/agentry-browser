@@ -115,6 +115,56 @@ def parse(section: Any) -> Settings:
     )
 
 
+def _scalar(text: str) -> Any:
+    t = text.strip()
+    if len(t) > 1 and t[0] == t[-1] and t[0] in "'\"":
+        return t[1:-1]
+    if t.startswith("[") and t.endswith("]"):
+        return [_scalar(x) for x in t[1:-1].split(",") if x.strip()]
+    if t.startswith("{") and t.endswith("}"):
+        return {k.strip(): _scalar(v) for k, sep, v in (x.partition(":") for x in t[1:-1].split(",")) if sep}
+    if t.lower() in ("true", "false"):
+        return t.lower() == "true"
+    for kind in (int, float):
+        try:
+            return kind(t)
+        except ValueError:
+            pass
+    return t
+
+
+def _section_without_yaml(text: str) -> Dict[str, Any]:
+    """Our section only, for a Python without PyYAML (the README's Windows one): scalars, lists and the `ports` map."""
+    out: Dict[str, Any] = {}
+    inside, indent, key = False, 0, ""
+    for raw in text.splitlines():
+        line = re.sub(r"(^|\s)#.*$", "", raw).rstrip()
+        body = line.lstrip()
+        if not body:
+            continue
+        depth = len(line) - len(body)
+        if depth == 0:
+            inside, indent = line == f"{SECTION}:", 0
+            continue
+        if not inside:
+            continue
+        indent = indent or depth
+        if body.startswith("- "):
+            if not isinstance(out.get(key), list):
+                out[key] = []
+            out[key].append(_scalar(body[2:]))
+            continue
+        name, sep, value = body.partition(":")
+        if not sep:
+            continue
+        if depth == indent:
+            key = name.strip()
+            out[key] = _scalar(value) if value.strip() else {}
+        elif isinstance(out.get(key), dict):
+            out[key][name.strip()] = _scalar(value)
+    return out
+
+
 def load(home: Optional[Path] = None) -> Settings:
     """Inside Hermes: the active profile's config. Outside (doctor.py run by hand) or for another `home`: its config.yaml."""
     if home is None:
@@ -124,10 +174,14 @@ def load(home: Optional[Path] = None) -> Settings:
         except Exception:                               # noqa: BLE001 - not running inside Hermes
             pass
     try:
-        import yaml                                     # present wherever Hermes is installed; optional for doctor.py
-        cfg = yaml.safe_load(((home or hermes_home()) / "config.yaml").read_text(encoding="utf-8")) or {}
+        text = ((home or hermes_home()) / "config.yaml").read_text(encoding="utf-8-sig")
+        try:
+            import yaml                                 # present wherever Hermes is installed; optional for doctor.py
+        except ImportError:
+            return parse(_section_without_yaml(text))
+        cfg = yaml.safe_load(text) or {}
         return parse(cfg.get(SECTION) if isinstance(cfg, dict) else None)
-    except Exception:                                   # noqa: BLE001 - no file, no yaml module, bad yaml: defaults
+    except Exception:                                   # noqa: BLE001 - no file, bad yaml: defaults
         return Settings()
 
 
