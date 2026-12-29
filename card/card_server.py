@@ -115,7 +115,10 @@ class CardServer:
         if self._httpd is not None:
             return
         os.makedirs(self.cards_dir, exist_ok=True)
-        httpd = ThreadingHTTPServer(("127.0.0.1", self.port), make_handler(self.cards_dir, self.allowed_hosts))
+        class Server(ThreadingHTTPServer):
+            allow_reuse_address = os.name != "nt"     # Windows: SO_REUSEADDR lets a second server take a port that is in use
+
+        httpd = Server(("127.0.0.1", self.port), make_handler(self.cards_dir, self.allowed_hosts))
         httpd.daemon_threads = True
         self._httpd = httpd
         self._thread = threading.Thread(target=httpd.serve_forever, name="agentry-card-server", daemon=True)
