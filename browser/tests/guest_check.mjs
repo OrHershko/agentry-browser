@@ -1,5 +1,5 @@
-// Real window.mjs with a real Camoufox, loopback only, no tailscale, no controller. Run in the foreground after setup:
-//   AGENTRY_NODE_DIR=<data>/runtime CAMOUFOX_INSTALL_DIR=<data>/camoufox node browser/tests/guest_check.mjs
+// Real window.mjs with a real Camoucat, loopback only, no tailscale, no controller. Run in the foreground after setup:
+//   AGENTRY_NODE_DIR=<data>/runtime AGENTRY_BROWSER_EXE=<data>/camoucat/159.0-beta.48/<executable> node browser/tests/guest_check.mjs
 // Uses the public internet for the network checks (duckduckgo.com, postman-echo.com); without it those are reported as SKIPPED, never faked.
 //  stack A (port 9397): G1 starts at once, G2 never loads a sensitive host, G3 removed routes are gone, G4 phone/agent exclusivity,
 //                       G5 pairing once, G7 private addresses never load, G6 leaves no browser profile behind
@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-if (!process.env.AGENTRY_NODE_DIR || !process.env.CAMOUFOX_INSTALL_DIR) { console.log("set AGENTRY_NODE_DIR and CAMOUFOX_INSTALL_DIR (see the README)"); process.exit(2); }
+if (!process.env.AGENTRY_NODE_DIR || !process.env.AGENTRY_BROWSER_EXE) { console.log("set AGENTRY_NODE_DIR and AGENTRY_BROWSER_EXE (see the README)"); process.exit(2); }
 const RUN = fs.mkdtempSync(path.join(os.tmpdir(), "agentry-gc-"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = {}; let anyFail = false;

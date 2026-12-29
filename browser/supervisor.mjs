@@ -4,7 +4,7 @@
 //
 //   REMOTE_LOGIN_TOKEN=<hex> node supervisor.mjs <outDir>
 // env: TTL_MIN (120)  IDLE_MIN (15)  UPSTREAM_PORT (9340)  UI_PORT (9341)  TS_SERVE_PORT (8445; "0" = do not touch tailscale, local links only)
-//      TAILSCALE_BIN (tailscale)  START_URL  HEADLESS  SENSITIVE_EXTRA  AGENTRY_NODE_DIR  CAMOUFOX_INSTALL_DIR  (passed to window.mjs)
+//      TAILSCALE_BIN (tailscale)  START_URL  HEADLESS  SENSITIVE_EXTRA  AGENTRY_NODE_DIR  AGENTRY_BROWSER_EXE  (passed to window.mjs)
 //      PAIR_WINDOW_MIN (60, clamp 15..120: how long the link can still be opened for the FIRST pairing; there is no re-pairing)
 //      PAIR_LINK_FILE (where the link is written; default: a random name in the OS temp dir)  EXIT_WITH_PARENT=1 (stop when stdin closes)
 // The supervisor invents PHONE_TOKEN (screen + typing, known only to the two children) and PAIR_KEY (one pairing link), and writes

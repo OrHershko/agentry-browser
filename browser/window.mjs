@@ -1,4 +1,4 @@
-// The guest browser: one throwaway Camoufox (stealth Firefox) window the agent drives and the user can watch, take over and hand back.
+// The guest browser: one throwaway Camoucat (stealth Firefox, formerly Camoufox) window the agent drives and the user can watch, take over and hand back.
 // Loopback only (127.0.0.1). The phone reaches it through controller.mjs, which is the only thing `tailscale serve` exposes.
 //
 //   REMOTE_LOGIN_TOKEN=<hex> PHONE_TOKEN=<hex> node window.mjs <outDir> [port]     (normally started by supervisor.mjs)
@@ -21,8 +21,8 @@
 //   3. A redirect chain with any blocked hop parks the page on about:blank; a main frame that lands on a sensitive host is parked too.
 //
 // env: TTL_MIN (120)  IDLE_MIN (15; 0 = off)  START_URL (https://duckduckgo.com/)  HEADLESS (1; 0 = a visible window on this machine)
-//      SENSITIVE_EXTRA (comma list of extra host names)  AGENTRY_NODE_DIR (where `npm ci` installed camoufox-js + playwright-core)
-//      CAMOUFOX_INSTALL_DIR (read by camoufox-js: where the browser binary lives)  EXIT_WITH_PARENT=1 (exit when stdin closes)
+//      SENSITIVE_EXTRA (comma list of extra host names)  AGENTRY_NODE_DIR (where `npm ci` installed camoucore + playwright-core)
+//      AGENTRY_BROWSER_EXE (the pinned browser executable, browser_build.py)  EXIT_WITH_PARENT=1 (exit when stdin closes)
 import http from "node:http";
 import dns from "node:dns";
 import crypto from "node:crypto";
@@ -40,7 +40,9 @@ if (!HEX.test(TOKEN)) { console.error("REMOTE_LOGIN_TOKEN missing (24-64 hex cha
 // fail closed: the two roles are never merged (the agent must not be able to see the phone's screen routes or press its buttons)
 if (!HEX.test(PHONE_TOKEN) || PHONE_TOKEN === TOKEN) { console.error("PHONE_TOKEN must be 24-64 hex chars and differ from REMOTE_LOGIN_TOKEN"); process.exit(2); }
 const NODE_DIR = process.env.AGENTRY_NODE_DIR || "";
-if (!NODE_DIR || !fs.existsSync(path.join(NODE_DIR, "node_modules", "camoufox-js"))) { console.error("AGENTRY_NODE_DIR has no node_modules/camoufox-js: run the plugin's setup (doctor.py setup)"); process.exit(2); }
+if (!NODE_DIR || !fs.existsSync(path.join(NODE_DIR, "node_modules", "camoucore"))) { console.error("AGENTRY_NODE_DIR has no node_modules/camoucore: run the plugin's setup (doctor.py setup)"); process.exit(2); }
+const BROWSER_EXE = process.env.AGENTRY_BROWSER_EXE || "";
+if (!BROWSER_EXE || !fs.existsSync(BROWSER_EXE)) { console.error("AGENTRY_BROWSER_EXE is not a file: run the plugin's setup (doctor.py setup)"); process.exit(2); }
 const TTL_MS = Math.max(5, +(process.env.TTL_MIN || 120)) * 60 * 1000;
 const IDLE_MS = (process.env.IDLE_MIN === undefined || process.env.IDLE_MIN === "" ? 15 : +process.env.IDLE_MIN) * 60 * 1000;
 const HEADLESS = process.env.HEADLESS !== "0";
@@ -95,7 +97,7 @@ const urlBlocked = async (u, isNav) => {
 let blockedAt = null;   // ISO time of the last blocked sensitive top-level navigation (no host, no URL): the phone shows a notice
 const noteBlocked = (h) => { blockedAt = new Date().toISOString(); log("blocked sensitive host", h ? "(top level)" : ""); };
 
-// Camoufox has no CDP, so redirect hops and private-name resolution are stopped by a PAC file Firefox evaluates for EVERY request incl. each
+// Camoucat has no CDP, so redirect hops and private-name resolution are stopped by a PAC file Firefox evaluates for EVERY request incl. each
 // redirect hop. Anything private or sensitive goes to a dead proxy (127.0.0.1:9). IPv6 answers are checked by hand (isInNet is IPv4-only).
 const PAC = `${pacSensitiveFunction(EXTRA)}
 function FindProxyForURL(url, host) {
@@ -119,8 +121,11 @@ const nodeRequire = createRequire(path.join(NODE_DIR, "package.json"));
 const pw = nodeRequire("playwright-core");
 let browser, ctx, page;
 async function launchBrowser() {
-  const { launchOptions } = await import(pathToFileURL(path.join(NODE_DIR, "node_modules", "camoufox-js", "dist", "index.js")).href);
-  const opts = await launchOptions({ headless: HEADLESS, humanize: false, i_know_what_im_doing: false, firefox_user_prefs: {
+  process.env.CAMOUCAT_TELEMETRY = "0";   // the library's anti-bot outcome reports stay off
+  const { launchOptions } = await import(pathToFileURL(path.join(NODE_DIR, "node_modules", "camoucore", "dist", "camoucat", "src", "index.js")).href);
+  const opts = await launchOptions({ headless: HEADLESS, humanize: false, i_know_what_im_doing: false,
+    executable_path: BROWSER_EXE, telemetry: false, firefox_user_prefs: {
+    "media.gmp-manager.updateEnabled": false,   // no media plugin downloads outside the pinned build
     "network.proxy.type": 2, "network.proxy.autoconfig_url": "data:application/x-ns-proxy-autoconfig," + encodeURIComponent(PAC),
     "network.proxy.allow_hijacking_localhost": true, "network.proxy.no_proxies_on": "" } });
   browser = await pw.firefox.launch(opts);

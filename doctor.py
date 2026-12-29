@@ -6,8 +6,8 @@
     add --home <HERMES_HOME> to target another profile (default: $HERMES_HOME, else ~/.hermes)
 
 `setup` is the only step that downloads anything. It runs `npm ci` with the plugin's pinned package-lock.json inside
-<HERMES_HOME>/plugin-data/agentry-browser/runtime (never a global install) and downloads the Camoufox browser into
-<HERMES_HOME>/plugin-data/agentry-browser/camoufox. Nothing is installed at import time or by the agent.
+<HERMES_HOME>/plugin-data/agentry-browser/runtime (never a global install) and downloads the pinned Camoucat browser into
+<HERMES_HOME>/plugin-data/agentry-browser/camoucat (SHA-256 checked, browser_build.py). Nothing is installed at import time or by the agent.
 """
 from __future__ import annotations
 
@@ -23,13 +23,14 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 try:                                    # imported as part of the plugin
-    from . import procs, settings as settings_mod
+    from . import browser_build, procs, settings as settings_mod
 except ImportError:                     # run as a script
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import browser_build                # type: ignore[no-redef]
     import procs                        # type: ignore[no-redef]
     import settings as settings_mod     # type: ignore[no-redef]
 
-NODE_MIN = (22, 13)   # camoufox-js needs the built-in node:sqlite (unflagged from 22.13); the native fallback is never built
+NODE_MIN = (22, 13)   # camoucore runs on Node 20+; 22.13 stays the tested floor
 PLUGIN_DIR = Path(__file__).resolve().parent
 SHIPPED = PLUGIN_DIR / "browser"
 
@@ -90,16 +91,8 @@ def run_checks(settings=None, home: Optional[Path] = None) -> List[Dict[str, obj
     out.append(_check("npm dependencies", deps_ok, ", ".join(f"{k} {have[k] or 'missing'}" for k in pinned) + f" in {runtime}",
                       f"Run: {setup}"))
 
-    # read the install records directly: camoufox-js `version` asks the GitHub API and fails offline or when rate limited
-    cam_ok, cam_detail = False, "not downloaded"
-    try:
-        root = p["camoufox"]
-        active = root / json.loads((root / "config.json").read_text(encoding="utf-8"))["active_version"]
-        v = json.loads((active / "version.json").read_text(encoding="utf-8"))
-        cam_ok, cam_detail = True, f"v{v['version']}-{v['build']}"
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    out.append(_check("Camoufox browser", cam_ok, f"{cam_detail} in {p['camoufox']}", f"Run: {setup}"))
+    exe = browser_build.executable(p["camoucat"])
+    out.append(_check("Camoucat browser", bool(exe), f"{browser_build.VERSION if exe else 'not downloaded'} in {p['camoucat']}", f"Run: {setup}"))
 
     if s.tailscale:
         ts = shutil.which(s.tailscale_bin)
@@ -156,18 +149,19 @@ def setup(home: Path, settings) -> int:
     for name in ("package.json", "package-lock.json"):
         shutil.copyfile(SHIPPED / name, runtime / name)
     print(f"installing pinned npm dependencies into {runtime} (npm ci) ...", flush=True)
-    # --ignore-scripts: no package runs code at install time. The only package with an install script is better-sqlite3 (a native
-    # fallback camoufox-js never loads on Node 22.13+, where it uses the built-in node:sqlite).
+    # --ignore-scripts: no package runs code at install time.
     r = subprocess.run([npm, "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=str(runtime), check=False)
     if r.returncode != 0:
         print("npm ci failed (see above); check the network and run setup again.")
         return 1
-    print(f"downloading the Camoufox browser into {p['camoufox']} ...", flush=True)
-    r = subprocess.run([node, str(runtime / "node_modules" / "camoufox-js" / "dist" / "__main__.js"), "fetch"],
-                       env={**os.environ, "CAMOUFOX_INSTALL_DIR": str(p["camoufox"])}, check=False)
-    if r.returncode != 0:
-        print("the Camoufox download failed (see above); check the network and run setup again.")
+    print(f"downloading the Camoucat browser {browser_build.VERSION} into {p['camoucat']} (about 1.3 GB) ...", flush=True)
+    ok, detail = browser_build.install(p["camoucat"])
+    if not ok:
+        print(f"the Camoucat download failed: {detail}. Check the network and free disk space (4 GB) and run setup again.")
         return 1
+    old = p["camoucat"].parent / "camoufox"      # the browser earlier versions of the plugin downloaded; sites detect it
+    if old.is_dir() and not old.is_symlink():
+        shutil.rmtree(old, ignore_errors=True)
     return 0
 
 

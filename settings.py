@@ -190,7 +190,7 @@ def paths(home: Optional[Path] = None) -> Dict[str, Path]:
     return {
         "root": root,
         "runtime": root / "runtime",          # package.json + package-lock.json + node_modules (npm ci)
-        "camoufox": root / "camoufox",        # the browser binary (CAMOUFOX_INSTALL_DIR)
+        "camoucat": root / "camoucat",        # the browser binary, one folder per pinned version (browser_build.py)
         "windows": root / "windows",          # one folder per window: logs, agent.token, pair link
         "cards": root / "cards",              # bc-<32 hex>/state.json + frame.jpg, served by card_server.py
         "current": root / "current.json",     # the open window: {"token", "out"}

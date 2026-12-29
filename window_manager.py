@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
-from . import procs
+from . import browser_build, procs
 from .card.card_server import CardServer
 from .settings import BROWSER_DIR, CARD_DIR, Settings, load, paths
 
@@ -158,9 +158,9 @@ class WindowManager:
         s = self.settings
         if not shutil.which(s.node_bin):
             return f"Node.js was not found (`{s.node_bin}`). Install Node.js 22.13 or newer, then run the plugin's doctor."
-        if not (p["runtime"] / "node_modules" / "camoufox-js").is_dir() or not (p["runtime"] / "node_modules" / "playwright-core").is_dir():
+        if not (p["runtime"] / "node_modules" / "camoucore").is_dir() or not (p["runtime"] / "node_modules" / "playwright-core").is_dir():
             return "The browser runtime is not installed. Run the plugin's setup: python <plugin dir>/doctor.py setup"
-        if not p["camoufox"].is_dir() or not any(p["camoufox"].iterdir()):
+        if not browser_build.executable(p["camoucat"]):
             return "The Camoufox browser is not downloaded. Run the plugin's setup: python <plugin dir>/doctor.py setup"
         return None
 
@@ -240,7 +240,7 @@ class WindowManager:
                    "TS_SERVE_PORT": str(s.ports.publish_controller) if s.tailscale else "0", "TAILSCALE_BIN": shutil.which(s.tailscale_bin) or s.tailscale_bin,
                    "IDLE_MIN": str(s.idle_minutes), "TTL_MIN": str(s.ttl_minutes), "HEADLESS": "1" if s.headless else "0",
                    "SENSITIVE_EXTRA": ",".join(s.sensitive_hosts), "AGENTRY_NODE_DIR": str(p["runtime"]),
-                   "CAMOUFOX_INSTALL_DIR": str(p["camoufox"]), "EXIT_WITH_PARENT": "1"}
+                   "AGENTRY_BROWSER_EXE": str(browser_build.executable(p["camoucat"]) or ""), "EXIT_WITH_PARENT": "1"}
             node = shutil.which(s.node_bin) or s.node_bin
             self._sup = procs.spawn([node, str(BROWSER_DIR / "supervisor.mjs"), str(out)], BROWSER_DIR, env, out / "stack.out")
             procs.write_private(p["current"], json.dumps({"token": token, "out": str(out)}))
