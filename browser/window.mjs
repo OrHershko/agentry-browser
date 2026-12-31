@@ -62,11 +62,47 @@ const log = (...a) => process.stderr.write("[window] " + a.join(" ") + "\n");
 const okHost = (u) => { try { const x = new URL(u); return x.protocol === "https:" && !sensitive(x.hostname); } catch { return false; } };
 // the browser may only talk to PUBLIC hosts: never loopback/LAN/tailnet/CGNAT, IP literals, single-label names (MagicDNS, localhost),
 // trailing-dot names, rebinding helpers, or any name that RESOLVES to a private address
+const v4Private = (a, b, c, d) => a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 168 || b === 0)) || (a === 198 && (b === 18 || b === 19));
+// "64:ff9b::a00:1" -> [0x64, 0xff9b, 0, 0, 0, 0, 0x0a00, 1]; null when not an IPv6 literal
+const expand6 = (ip) => {
+  if (typeof ip !== "string" || ip.indexOf(":") < 0) return null;
+  const dz = ip.indexOf("::");
+  if (dz >= 0 && ip.indexOf("::", dz + 1) >= 0) return null;
+  const groups = (s) => {
+    if (!s) return [];
+    const out = [];
+    for (const p of s.split(":")) {
+      if (p.indexOf(".") >= 0) {   // an IPv4 tail (e.g. ::ffff:1.2.3.4) counts as two groups
+        const m = p.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+        if (!m || +m[1] > 255 || +m[2] > 255 || +m[3] > 255 || +m[4] > 255) return null;
+        out.push((+m[1] << 8) | +m[2], (+m[3] << 8) | +m[4]);
+      } else if (/^[0-9a-f]{1,4}$/.test(p)) out.push(parseInt(p, 16));
+      else return null;
+    }
+    return out;
+  };
+  const h = groups(dz >= 0 ? ip.slice(0, dz) : ip);
+  if (!h) return null;
+  if (dz < 0) return h.length === 8 ? h : null;
+  const t = groups(ip.slice(dz + 2));
+  if (!t || h.length + t.length > 7) return null;
+  return h.concat(new Array(8 - h.length - t.length).fill(0), t);
+};
 const privateIp = (ip) => {
   ip = String(ip).toLowerCase();
   const m4 = ip.match(/^(?:::ffff:)?(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (m4) { const [a, b] = [+m4[1], +m4[2]]; return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 168 || b === 0)) || (a === 198 && (b === 18 || b === 19)); }
-  return ip === "::" || ip === "::1" || /^f[cd]/.test(ip) || /^fe[89ab]/.test(ip) || ip.startsWith("::ffff:");
+  if (m4) return v4Private(+m4[1], +m4[2], +m4[3], +m4[4]);
+  const g = expand6(ip);
+  if (!g) return false;
+  const last32 = () => v4Private(g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff);   // the IPv4 carried in the low 32 bits
+  if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) return last32();   // NAT64 64:ff9b::/96
+  if (g[0] === 0x2002) return v4Private(g[1] >> 8, g[1] & 0xff, g[2] >> 8, g[2] & 0xff);   // 6to4 2002::/16 (IPv4 in bits 16-47)
+  if (g[5] === 0xffff && g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0) return last32();   // IPv4-mapped ::ffff:0:0/96
+  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) return last32();   // IPv4-compatible ::/96 (also :: and ::1)
+  if ((g[0] & 0xfe00) === 0xfc00) return true;   // fc00::/7 unique local
+  if (g[0] >>> 8 === 0xfe) return true;          // fe80::/10 link-local and fec0::/10 site-local
+  if (g[0] >>> 8 === 0xff) return true;          // ff00::/8 multicast
+  return false;
 };
 const dnsMemo = new Map();   // host -> { t, bad }
 const resolvesPrivate = async (h) => {
@@ -83,6 +119,8 @@ const privateName = (h) => {
   return /(^|\.)(localhost|local|internal|lan|home\.arpa|ts\.net|nip\.io|sslip\.io|xip\.io|localtest\.me|lvh\.me)$/.test(h);
 };
 const hostBlocked = async (h) => privateName(h) || resolvesPrivate(String(h || "").toLowerCase());
+// the URL the agent sees never carries credentials: query (tokens in OAuth redirects) or fragment (#access_token=...)
+const cleanUrl = (u) => String(u).split(/[?#]/)[0];
 // "sensitive" (truthy) | true | false. isNav = top-level navigation.
 const urlBlocked = async (u, isNav) => {
   let x; try { x = new URL(u); } catch { return true; }
@@ -98,21 +136,18 @@ let blockedAt = null;   // ISO time of the last blocked sensitive top-level navi
 const noteBlocked = (h) => { blockedAt = new Date().toISOString(); log("blocked sensitive host", h ? "(top level)" : ""); };
 
 // Camoucat has no CDP, so redirect hops and private-name resolution are stopped by a PAC file Firefox evaluates for EVERY request incl. each
-// redirect hop. Anything private or sensitive goes to a dead proxy (127.0.0.1:9). IPv6 answers are checked by hand (isInNet is IPv4-only).
+// redirect hop. Anything private or sensitive goes to a dead proxy (127.0.0.1:9). The PAC carries the same address guards as guard 1 (IPv6
+// answers included: isInNet is IPv4-only, so privateIp decodes the IPv6 literal and any IPv4 embedded in a translation prefix).
+const GUARD_SRC = [v4Private, expand6, privateIp].map((f) => `const ${f.name} = ${f.toString()};`).join("\n");
 const PAC = `${pacSensitiveFunction(EXTRA)}
+${GUARD_SRC}
 function FindProxyForURL(url, host) {
   var h = host.toLowerCase().replace(/\\.+$/, "");
   if (isSensitive(h)) return "PROXY 127.0.0.1:9";
   if (h === "localhost" || /\\.localhost$/.test(h) || /\\.ts\\.net$/.test(h) || /\\.local$/.test(h) || /\\.internal$/.test(h)) return "PROXY 127.0.0.1:9";
   if (/^[0-9.]+$/.test(h) || h.indexOf(":") >= 0 || h.indexOf("[") >= 0) return "PROXY 127.0.0.1:9";
   var ip = dnsResolve(h);
-  if (!ip) return "PROXY 127.0.0.1:9";
-  if (ip.indexOf(":") >= 0) {
-    var l = ip.toLowerCase();
-    if (l === "::1" || l === "::" || /^f[cd]/.test(l) || /^fe[89ab]/.test(l) || l.indexOf("::ffff:") === 0) return "PROXY 127.0.0.1:9";
-    return "DIRECT";
-  }
-  if (isInNet(ip,"10.0.0.0","255.0.0.0")||isInNet(ip,"172.16.0.0","255.240.0.0")||isInNet(ip,"192.168.0.0","255.255.0.0")||isInNet(ip,"127.0.0.0","255.0.0.0")||isInNet(ip,"169.254.0.0","255.255.0.0")||isInNet(ip,"100.64.0.0","255.192.0.0")||isInNet(ip,"0.0.0.0","255.0.0.0")) return "PROXY 127.0.0.1:9";
+  if (!ip || privateIp(ip)) return "PROXY 127.0.0.1:9";
   return "DIRECT";
 }`;
 
@@ -252,7 +287,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && route === "text") {
       const t = await run(() => page.evaluate(() => document.body ? document.body.innerText.slice(0, 8000) : ""));
-      return send(res, 200, { url: page.url().split("?")[0], title: (await page.title().catch(() => "")).slice(0, 120), text: t });
+      return send(res, 200, { url: cleanUrl(page.url()), title: (await page.title().catch(() => "")).slice(0, 120), text: t });
     }
     if (req.method === "GET" && route === "probe") {   // geometry + focus only, never any field value
       const r = await run(() => page.evaluate(() => {
@@ -289,7 +324,7 @@ const server = http.createServer(async (req, res) => {
       if (!okHost(page.url())) return send(res, 400, { error: "page host not allowed" });
       try { await run(() => (t ? page.getByText(t, { exact: !!b.exact }).nth(+b.nth || 0) : page.locator(sel).nth(+b.nth || 0)).click({ timeout: 8000 })); }
       catch (e) { return send(res, 200, { ok: 0, error: String(e.message).split("\n")[0].slice(0, 200) }); }
-      return send(res, 200, { ok: 1, url: page.url().split("?")[0] });
+      return send(res, 200, { ok: 1, url: cleanUrl(page.url()) });
     }
     if (agent && route === "insert") {   // real key events into the focused (or given) field; submitting stays a separate click
       const text = String(b.text || "");
@@ -310,7 +345,7 @@ const server = http.createServer(async (req, res) => {
       if (!okHost(String(b.url))) return send(res, 400, { error: "host not allowed" });
       let failed = "";   // blocked by a guard, unresolvable, refused or timed out: the window keeps (or parks) the page, never fakes success
       await run(() => page.goto(String(b.url), { waitUntil: "domcontentloaded", timeout: 30000 }).catch((e) => { failed = String(e.message || e).split("\n")[0].slice(0, 120); }));
-      return send(res, 200, failed ? { ok: 0, error: "not loaded", detail: failed, url: page.url().split("?")[0] } : { ok: 1, url: page.url().split("?")[0] });
+      return send(res, 200, failed ? { ok: 0, error: "not loaded", detail: failed, url: cleanUrl(page.url()) } : { ok: 1, url: cleanUrl(page.url()) });
     }
     // the first pairing wins and never wipes the window; a second one is refused (no re-pairing)
     if (route === "pair") { if (paired) return send(res, 403, { error: "pairing closed" }); paired = true; log("paired"); return send(res, 200, { ok: 1 }); }

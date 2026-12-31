@@ -55,11 +55,20 @@ def kill_tree(proc: subprocess.Popen, grace: float = 3.0) -> None:
 
 
 def port_in_use(port: int) -> bool:
-    """True when something already listens on 127.0.0.1:port (we try to bind it, exactly as our servers would)."""
+    """True when something already listens on 127.0.0.1:port. TIME_WAIT leftovers are not "in use" for a listener."""
+    if IS_WINDOWS:
+        # bind() is no usable probe on Windows: without SO_REUSEADDR it fails on our own TIME_WAIT leftovers,
+        # with SO_REUSEADDR it succeeds even over another program's listener. Only a listener accepts
+        # connections, so ask the port instead.
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.settimeout(1.0)
+            return s.connect_ex(("127.0.0.1", port)) == 0
+        finally:
+            s.close()
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        if not IS_WINDOWS:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # TIME_WAIT leftovers are not "in use" for a listener
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # TIME_WAIT leftovers are not "in use" for a listener
         s.bind(("127.0.0.1", port))
         return False
     except OSError:

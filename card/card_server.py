@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import socket
 import stat
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -116,7 +117,17 @@ class CardServer:
             return
         os.makedirs(self.cards_dir, exist_ok=True)
         class Server(ThreadingHTTPServer):
-            allow_reuse_address = os.name != "nt"     # Windows: SO_REUSEADDR lets a second server take a port that is in use
+            allow_reuse_address = os.name != "nt"     # POSIX: SO_REUSEADDR rebinds over TIME_WAIT leftovers, never over an active listener
+
+            def server_bind(self):
+                if os.name == "nt":
+                    # Windows: SO_REUSEADDR alone would let a second server take a port that is in use; paired
+                    # with SO_EXCLUSIVEADDRUSE it only lets us rebind over our own TIME_WAIT leftovers
+                    self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    exclusive = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+                    if exclusive is not None:
+                        self.socket.setsockopt(socket.SOL_SOCKET, exclusive, 1)
+                super().server_bind()
 
         httpd = Server(("127.0.0.1", self.port), make_handler(self.cards_dir, self.allowed_hosts))
         httpd.daemon_threads = True
