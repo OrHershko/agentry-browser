@@ -149,6 +149,20 @@ def test_tool_navigate_sensitive_and_user_in_control_messages():
     assert "Hand back" in run(t, action="navigate", url="https://example.com/")["error"]
 
 
+def test_tool_ask_hands_the_step_to_the_user():
+    w, _, t = tool()
+    assert "No browser window" in run(t, action="ask")["error"]
+    run(t, action="open")
+    w.reply = (200, {"ok": 1})
+    out = run(t, action="ask")
+    assert out["ok"] is True and out["phase"] == "needs_you"
+    assert w.calls[-1] == ("/ask", {})
+    w.reply = (409, {"error": "user in control"})
+    assert "already controlling" in run(t, action="ask")["error"]
+    w.reply = (503, {"error": "starting"})
+    assert "503" in run(t, action="ask")["error"]
+
+
 def test_tool_bad_action_and_window_errors():
     w, g, t = tool()
     assert "action must be" in run(t, action="rm")["error"]

@@ -48,7 +48,8 @@
 
 ## What you get
 
-- Tool `agentry_browser` with actions `open`, `navigate`, `text`, `close`, `status`, `doctor`.
+- Tool `agentry_browser` with actions `open`, `navigate`, `text`, `ask`, `close`, `status`, `doctor`.
+- `ask` is for a step only you can do (CAPTCHA, sign-in, a code): the card says **Your turn in the browser** until you take over.
 - Opt-in rule `mirror_lookups`: the first `web_search` / `web_extract` / `browser_navigate` of a chat session opens the window and
   the agent posts its link and card; later lookups are shown in the window before they run.
 - The browser is [Camoucat](https://camoubrowser.com) (formerly Camoufox, a hardened Firefox) driven by Playwright, headless by default.
